@@ -46,6 +46,7 @@ python main.py
 | Lenguaje | Extensión | Correcciones específicas |
 |---|---|---|
 | C# | `.cs` | Operadores, genéricos, string interpolation, namespaces, acceso a miembros |
+| SQL / PL-pgSQL | `.sql` | Procedimientos, SELECT/INSERT, operadores JSONB, fix underscores |
 | HTML | `.html` | Tags, angle brackets, atributos |
 | Razor/CSHTML | `.cshtml` | `@model`, `@foreach`, `@Html` helpers, layouts |
 | JavaScript | `.js` | Funciones, arrow functions, template literals |

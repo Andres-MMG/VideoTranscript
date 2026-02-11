@@ -2592,3 +2592,59 @@ RETURN ison build obiect
         message_ id  message_ uuid
         status(SELECT status FROM conversations WHERE id  conversation uuid)
 END;
+DECLARE
+   conversation_uuid_uuid;
+   message_uuid_uuid;
+   recipient_item_jsonb;
+   user_uuid_uuid;
+   school_uuid_uuid;
+BEGIN
+      Usuario actual y su escuela
+   user_uuid   auth.uid();
+   SELECT school_id INTO school_uuid
+   FROM profiles
+   WHERE id_user_uuid;
+IF NOT can_initiate formal_message(user_uuid) THEN
+   RETURN json_build_object
+        success  false
+        error   No tiene permisos para crear mensajes formales
+END IF;
+  Crear conversación
+INSERT INTO conversations
+   subject
+   created_by
+  school_id,
+ message_type
+  allow replies
+VALUES
+  subject_param
+  user_uuid
+  school_uuid,
+  formal
+  allow replies param
+RETURNING id INTO conversation_uuid;
+ Crear mensaie inicial
+  Crear mensaje inicial
+INSERT INTO messages
+   conversation_id
+   sender_id,
+   content,
+   attachments
+   school_id
+ VALUES
+   conversation_uuid,
+   user_uuid
+   content_param,
+   attachments_param,
+   school_uuid
+ RETURNING id INTO message_uuid;
+  Participante emisor(cast explícito)
+INSERT INTO conversation participants
+   conversation_Jid,
+   user_id,
+   role
+   school_id
+ VALUES
+   conversation_uuid,
+   user_uuid,
+    sender  convo role enum

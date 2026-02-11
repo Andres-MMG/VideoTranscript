@@ -77,7 +77,26 @@ _HTML_KEYWORDS = {
     'foreach', 'using', 'namespace', 'inject',
 }
 
-_ALL_KEYWORDS = _CSHARP_KEYWORDS | _JS_KEYWORDS | _HTML_KEYWORDS
+_SQL_KEYWORDS = {
+    'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'FROM', 'WHERE', 'AND', 'OR',
+    'NOT', 'IN', 'JOIN', 'LEFT', 'RIGHT', 'INNER', 'OUTER', 'ON', 'GROUP',
+    'BY', 'ORDER', 'HAVING', 'LIMIT', 'OFFSET', 'UNION', 'ALL', 'EXISTS',
+    'LIKE', 'ILIKE', 'BETWEEN', 'NULL', 'IS', 'AS', 'DISTINCT', 'COUNT',
+    'SUM', 'AVG', 'MIN', 'MAX', 'CAST', 'COALESCE', 'CASE', 'WHEN', 'THEN',
+    'ELSE', 'END', 'CREATE', 'TABLE', 'DROP', 'ALTER', 'INDEX', 'VIEW',
+    'PROCEDURE', 'FUNCTION', 'TRIGGER', 'DECLARE', 'BEGIN', 'RETURN',
+    'RETURNING', 'RETURNS', 'LANGUAGE', 'VOLATILE', 'STABLE', 'IMMUTABLE',
+    'SECURITY', 'DEFINER', 'INVOKER', 'REPLACING', 'INTO', 'VALUES',
+    'SET', 'DEFAULT', 'CONSTRAINT', 'PRIMARY', 'KEY', 'FOREIGN',
+    'REFERENCES', 'CHECK', 'UNIQUE', 'TEMPORARY', 'UUID', 'TEXT', 'VARCHAR',
+    'INTEGER', 'BIGINT', 'BOOLEAN', 'TIMESTAMP', 'TIMESTAMPTZ', 'DATE',
+    'JSON', 'JSONB', 'NUMERIC', 'DECIMAL', 'SERIAL', 'BIGSERIAL',
+    'LOOP', 'WHILE', 'FOR', 'IF', 'ELSIF', 'PERFORM', 'RAISE', 'NOTICE',
+    'json_build_object', 'jsonb_build_object', 'json_agg', 'jsonb_agg',
+    'coalesce', 'now', 'count', 'sum', 'min', 'max', 'avg',
+}
+
+_ALL_KEYWORDS = _CSHARP_KEYWORDS | _JS_KEYWORDS | _HTML_KEYWORDS | _SQL_KEYWORDS
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -99,8 +118,22 @@ def _fix_operators(line: str) -> str:
     line = re.sub(r'\| \|', '||', line)
     line = re.sub(r'< =', '<=', line)
     line = re.sub(r'> =', '>=', line)
+    
+    # SQL Operators
+    line = re.sub(r':\s*=', ':=', line)
+    line = re.sub(r':\s*:', '::', line)
+    line = re.sub(r'-\s*>\s*>\s*', '->>', line)
+    line = re.sub(r'-\s*>\s*', '->', line)
+    # Comentarios SQL/JS: - - → -- o / / → //
+    line = re.sub(r'-\s+-', '--', line)
+    line = re.sub(r'/\s+/', '//', line)
+
     # Asegurar espacio despues de operadores compuestos cuando hay un operando
     line = re.sub(r'(>=|<=|==|!=|=>)(?=[^\s=\)\],;])', r'\1 ', line)
+    
+    # Quitar espacio ANTES y DESPUÉS de :: en SQL (cast)
+    line = re.sub(r'\s*::\s*(\w+)', r'::\1', line)
+    
     line = re.sub(r'\+ =', '+=', line)
     line = re.sub(r'- =', '-=', line)
     line = re.sub(r'\* =', '*=', line)
@@ -110,8 +143,52 @@ def _fix_operators(line: str) -> str:
     line = re.sub(r'\? \.', '?.', line)
     # Asteriscos separados
     line = re.sub(r'\* \*', '**', line)
-    # Slash doble separado (comentarios): / / → //
-    line = re.sub(r'/ /', '//', line)
+    return line
+
+
+def _fix_underscores(line: str) -> str:
+    """Corrige guiones bajos que el OCR lee como espacios en identificadores.
+    
+    Ej: 'conversation uuid' → 'conversation_uuid'
+        'json build object' → 'json_build_object'
+        'created at' → 'created_at'
+    """
+    # Sufijos y prefijos comunes en código (C#, JS, SQL) que suelen llevar guion bajo
+    common_parts = {
+        'uuid', 'id', 'type', 'name', 'at', 'date', 'time', 'count', 'size',
+        'init', 'start', 'end', 'min', 'max', 'avg', 'sum', 'group', 'key',
+        'value', 'item', 'list', 'arr', 'obj', 'param', 'result', 'status',
+        'code', 'file', 'path', 'url', 'uri', 'user', 'message', 'token',
+        'school', 'staff', 'student', 'class', 'method', 'func', 'prop',
+        'field', 'build', 'object', 'array', 'json', 'jsonb', 'agg', 'pk', 'fk',
+        'created', 'updated', 'deleted', 'is', 'has', 'can', 'should', 'via',
+        'source', 'target', 'dest', 'ref', 'config', 'settings', 'profile',
+    }
+
+    def join_underscore(m):
+        w1, w2 = m.group(1), m.group(2)
+        # Si ambas son minúsculas
+        # Casos especiales de SQL (unir siempre si son concatenaciones comunes)
+        sql_chains = {('json', 'build'), ('build', 'object'), ('jsonb', 'build'), 
+                      ('json', 'agg'), ('jsonb', 'agg'), ('order', 'by'), ('group', 'by')}
+        
+        if (w1.lower(), w2.lower()) in sql_chains:
+            return f"{w1}_{w2}"
+
+        if w1.lower() in common_parts or w2.lower() in common_parts:
+            # Evitar unir keywords de lenguaje que deben estar separadas
+            if w1.lower() in {'return', 'new', 'var', 'let', 'const', 'await', 'async', 'if', 'else', 'for', 'case', 'from', 'where', 'select'}:
+                # Excepción: 'from' y 'where' pueden ir seguidos de algo, pero no unidos por _ usualmente
+                return m.group(0)
+            return f"{w1}_{w2}"
+        return m.group(0)
+
+    # Buscar dos palabras separadas por espacio que parezcan identificadores
+    # Intentar 3 pasadas para manejar triple_underscore_name
+    # Permitimos guiones bajos ya existentes para unir cadenas más largas
+    for _ in range(3):
+        line = re.sub(r'\b([a-z][a-z0-9_]*)\s+([a-z][a-z0-9_]*)\b', join_underscore, line)
+    
     return line
 
 
@@ -179,7 +256,10 @@ def _fix_string_quotes(line: str) -> str:
     """
     # Comillas dobles con espacio interno al inicio: " text → "text  
     # Solo si parece código (no corregir prosa)
-    # No hacemos correcciones agresivas aquí — las comillas son peligrosas
+
+    # Corregir espacios dentro de comillas simples (común en SQL)
+    # Ej: ' conversation_uuid ' -> 'conversation_uuid'
+    line = re.sub(r"'\s+([^']+)\s+'", r"'\1'", line)
 
     # $ " → $" (interpolación C#)
     line = re.sub(r'\$\s+"', '$"', line)
@@ -266,8 +346,16 @@ def _fix_common_ocr_code_chars(line: str) -> str:
     # l minúscula entre dígitos: '1l0' → '110'
     line = re.sub(r'(\d)l(\d)', r'\g<1>1\2', line)
     
-    # Corchetes confundidos con paréntesis en indexadores (contexto: después de ])
-    # No hacemos esto genéricamente — es muy arriesgado
+    # Typos comunes en OCR de código detectados en ejemplos reales
+    # bv -> by (muy común en 'order by', 'group by')
+    line = re.sub(r'\bbv\b', 'by', line)
+    # tvpe -> type
+    line = re.sub(r'\btvpe\b', 'type', line)
+    # ison -> json
+    line = re.sub(r'\bison\b', 'json', line)
+    line = re.sub(r'\bisonb\b', 'jsonb', line)
+    # vaues -> values
+    line = re.sub(r'\bvaues\b', 'values', line)
     
     return line
 
@@ -369,6 +457,7 @@ _LINE_FIXERS = [
     _fix_css_syntax,
     _fix_semicolons,
     _fix_common_ocr_code_chars,
+    _fix_underscores,
     _fix_code_punctuation,
 ]
 

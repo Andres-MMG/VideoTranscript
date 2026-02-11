@@ -8,6 +8,7 @@ El usuario navega documentos/código con Page Down / Page Up y la app captura + 
 El contenido que se transcribe es **código fuente**, NO texto plano ni datos personales.
 Los lenguajes principales son:
 - **C#** (.cs) — clases, interfaces, métodos, LINQ, async/await
+- **SQL / PL-pgSQL** — select, insert, procedures, triggers, jsonb operators (Supabase/Postgres)
 - **HTML** (.html) — tags, atributos, estructura
 - **Razor/CSHTML** (.cshtml) — @model, @foreach, @Html helpers, layouts
 - **JavaScript** (.js) — funciones, DOM, eventos, fetch, modules
