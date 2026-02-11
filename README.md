@@ -1,12 +1,13 @@
-# VideoTranscript - Page-Based Screen Transcriber
+# VideoTranscript - Page-Based Code Transcriber
 
-Transcribe texto de cualquier parte de la pantalla de forma automática mientras navegas un documento con **Page Down / Page Up**. Usa OCR local para garantizar privacidad total — sin APIs externas ni costos de tokens.
+Transcribe **código fuente** visible en pantalla de forma automática mientras navegas con **Page Down / Page Up**. Optimizado para C#, HTML, CSHTML (Razor), JavaScript, CSS, JSON y XML. Usa OCR local — sin APIs externas, sin costos de tokens, privacidad total.
 
 ## Características
 - **Selección de Área Visual**: Dibuja un rectángulo sobre la zona de pantalla a monitorear.
-- **Captura Automática por Teclado**: Detecta globalmente las teclas Page Down y Page Up; al paginar, captura y transcribe automáticamente.
-- **OCR Local con Preservación de Formato**: Utiliza EasyOCR (ResNet + LSTM) con análisis espacial de bounding boxes para respetar saltos de línea e indentación.
-- **Deduplicación Inteligente**: Compara línea a línea entre páginas consecutivas para no repetir texto solapado.
+- **Captura Automática por Teclado**: Detecta globalmente las teclas Page Down y Page Up; al paginar, captura y transcribe automáticamente con debounce de 0.5s.
+- **OCR Local con Preservación de Formato**: Utiliza EasyOCR (ResNet + LSTM) con análisis espacial de bounding boxes para respetar saltos de línea e indentación del código.
+- **Post-Procesamiento Inteligente para Código**: Corrige errores típicos del OCR en contexto de programación — operadores (`==`, `!=`, `=>`), genéricos (`List<string>`), Razor (`@model`, `@foreach`), namespaces (`System.Collections.Generic`), CSS (`font-size`), y más.
+- **Deduplicación Inteligente**: Compara línea a línea entre páginas consecutivas para no repetir código solapado.
 - **Dashboard Integrado**: Una sola ventana con vista previa, contador de páginas, visor de texto transcrito y selector de archivo destino.
 - **Botón INICIAR / DETENER**: Controla fácilmente cuándo la app escucha las teclas de paginación.
 
@@ -39,3 +40,15 @@ python main.py
 - `core/selector.py`: Selector visual de área de pantalla (overlay fullscreen).
 - `core/vision.py`: Captura de pantalla con `mss` (utilidad auxiliar).
 - `utils/processor.py`: Deduplicación de texto línea a línea entre capturas consecutivas.
+- `utils/cleaner.py`: Post-procesamiento OCR enfocado en código fuente (operadores, brackets, Razor, CSS, etc.).
+
+## Lenguajes Soportados (para post-procesamiento)
+| Lenguaje | Extensión | Correcciones específicas |
+|---|---|---|
+| C# | `.cs` | Operadores, genéricos, string interpolation, namespaces, acceso a miembros |
+| HTML | `.html` | Tags, angle brackets, atributos |
+| Razor/CSHTML | `.cshtml` | `@model`, `@foreach`, `@Html` helpers, layouts |
+| JavaScript | `.js` | Funciones, arrow functions, template literals |
+| CSS | `.css` | Selectores, propiedades con guión, media queries |
+| JSON | `.json` | Llaves, comillas, estructura |
+| XML | `.xml` | Tags, atributos, cierre de elementos |

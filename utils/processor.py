@@ -1,4 +1,5 @@
 from difflib import SequenceMatcher
+from utils.cleaner import clean_lines
 
 class TextProcessor:
     def __init__(self):
@@ -82,11 +83,15 @@ class TextProcessor:
 
     def add_lines(self, new_lines):
         """
-        Procesa las líneas del OCR, extrae solo las nuevas, y las agrega a la transcripción.
+        Procesa las líneas del OCR, limpia errores comunes,
+        extrae solo las nuevas, y las agrega a la transcripción.
         Retorna el texto nuevo como string con saltos de línea, o None si no hay nada nuevo.
         """
         if not new_lines:
             return None
+        
+        # Post-procesamiento inteligente: corregir errores típicos del OCR
+        new_lines = clean_lines(new_lines)
         
         only_new = self.extract_new_lines(new_lines)
         
