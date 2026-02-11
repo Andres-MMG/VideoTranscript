@@ -6,4 +6,4 @@ pillow
 torch
 torchvision
 torchaudio
-pyautogui
+keyboard

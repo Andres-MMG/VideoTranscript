@@ -3,7 +3,7 @@ import mss
 import time
 import threading
 import numpy as np
-import pyautogui
+import keyboard
 from core.selector import AreaSelector
 from core.ocr import OCRProcessor
 from core.interface import MainDashboard
@@ -11,52 +11,86 @@ from utils.processor import TextProcessor
 
 # Estado compartido
 roi = None
-sct = None
 ocr_proc = None
 text_handler = None
+dashboard = None
+_capturing = False          # Evita capturas simultáneas
+_last_key_time = 0          # Para debounce de teclas repetidas
+_hooks_active = False
+
 
 def select_region():
     """Callback: el usuario selecciona la región a capturar."""
     global roi
     selector = AreaSelector()
     roi = selector.select()
-    
+
     if not roi or roi['width'] < 10 or roi['height'] < 10:
         roi = None
         return False
-    
+
     print(f"Área seleccionada: {roi}")
+    _start_listening()
     return True
 
-def capture_and_process(dashboard, advance=False):
-    """Captura la página actual, la transcribe, y opcionalmente avanza."""
-    global roi, sct, ocr_proc, text_handler
-    
-    if roi is None or sct is None:
+
+def stop_scanning():
+    """Callback: detiene la escucha de teclas."""
+    global roi
+    _stop_listening()
+    roi = None
+    print("Captura detenida.")
+
+
+def _start_listening():
+    """Registra los hooks de teclado para Page Down / Page Up."""
+    global _hooks_active
+    if _hooks_active:
         return
-    
-    # 1. Capturar el frame actual (rápido, síncrono)
-    screenshot = sct.grab(roi)
-    frame = np.array(screenshot)
-    frame_bgr = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
-    
-    # 2. Actualizar vista previa
-    dashboard.update_preview(frame_bgr)
-    
-    # 3. Si se pidió avanzar, enviar Page Down inmediatamente
-    #    (el frame ya fue capturado, avanzar no afecta el OCR)
-    if advance:
-        pyautogui.press('pagedown')
-    
-    # 4. OCR en hilo separado para no congelar la UI
-    def do_ocr():
+    keyboard.on_press_key('page down', on_page_key, suppress=False)
+    keyboard.on_press_key('page up', on_page_key, suppress=False)
+    _hooks_active = True
+    print("Escuchando Page Down / Page Up...")
+
+
+def _stop_listening():
+    """Elimina los hooks de teclado."""
+    global _hooks_active
+    if not _hooks_active:
+        return
+    keyboard.unhook_all()
+    _hooks_active = False
+
+
+def capture_page():
+    """Captura el frame actual de la región y lo transcribe con OCR.
+    Crea su propia instancia de mss (thread-safe en Windows)."""
+    global roi, ocr_proc, text_handler, dashboard, _capturing
+
+    if _capturing or roi is None or dashboard is None:
+        return
+    _capturing = True
+    dashboard.set_status("CAPTURANDO...", "blue")
+
+    try:
+        # mss usa handles GDI thread-local en Windows,
+        # por eso creamos una instancia nueva en cada hilo.
+        with mss.mss() as sct:
+            screenshot = sct.grab(roi)
+
+        frame = np.array(screenshot)
+        frame_bgr = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+
+        # Vista previa
+        dashboard.update_preview(frame_bgr)
+
+        # OCR + deduplicación
         lines = ocr_proc.process_frame(frame_bgr)
         new_content = text_handler.add_lines(lines)
-        
+
         if new_content:
-            print(f"[Página {dashboard._page_count}]: {new_content[:80]}...")
             dashboard.log_text(new_content)
-            
+            dashboard.increment_page()
             try:
                 with open(dashboard.file_path, "a", encoding="utf-8") as f:
                     f.write(new_content + "\n")
@@ -64,48 +98,72 @@ def capture_and_process(dashboard, advance=False):
                 print(f"Error guardando: {e}")
         else:
             print("[Sin contenido nuevo en esta página]")
-    
-    ocr_thread = threading.Thread(target=do_ocr, daemon=True)
-    ocr_thread.start()
+
+        dashboard.set_status("ESCUCHANDO TECLAS", "green")
+
+    except Exception as e:
+        print(f"Error en captura: {e}")
+        dashboard.set_status("ERROR", "red")
+    finally:
+        _capturing = False
+
+
+def on_page_key(event):
+    """Se dispara al presionar Page Down o Page Up.
+    Usa debounce para ignorar repeticiones rápidas."""
+    global _last_key_time
+
+    if not dashboard or not dashboard.scanning:
+        return
+
+    now = time.time()
+    _last_key_time = now
+
+    def delayed_capture():
+        # Esperar a que la aplicación destino renderice la nueva página
+        time.sleep(0.5)
+        # Solo capturar si no hubo otra pulsación durante la espera (debounce)
+        if _last_key_time == now:
+            capture_page()
+
+    threading.Thread(target=delayed_capture, daemon=True).start()
+
+
+def first_capture():
+    """Primera captura inmediata (se lanza en hilo)."""
+    time.sleep(0.3)  # Dar tiempo a que el dashboard reaparezca
+    capture_page()
+
 
 def main():
-    global roi, sct, ocr_proc, text_handler
-    
+    global roi, ocr_proc, text_handler, dashboard
+
     print("Inicializando motor OCR...")
     ocr_proc = OCRProcessor()
     text_handler = TextProcessor()
-    
+
     # Crear dashboard con callbacks
     dashboard = MainDashboard(
         on_start_callback=select_region,
-        on_capture_callback=lambda advance: capture_and_process(dashboard, advance)
+        on_stop_callback=stop_scanning,
+        on_capture_callback=lambda: threading.Thread(
+            target=first_capture, daemon=True
+        ).start()
     )
-    
+
     print("Dashboard listo. Presiona INICIAR para seleccionar el área.")
-    
-    sct = mss.mss()
-    
+    print("Luego navega con Page Down / Page Up para capturar automáticamente.")
+
     try:
         while not dashboard.stopped:
             dashboard.update()
-            
-            # Actualizar vista previa periódicamente si hay región activa
-            if dashboard.scanning and roi is not None:
-                try:
-                    screenshot = sct.grab(roi)
-                    frame = np.array(screenshot)
-                    frame_bgr = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
-                    dashboard.update_preview(frame_bgr)
-                except:
-                    pass
-            
-            time.sleep(0.1)
-                
+            time.sleep(0.05)
     except KeyboardInterrupt:
         pass
     finally:
+        _stop_listening()
         dashboard.close()
-        sct.close()
+
 
 if __name__ == "__main__":
     main()
