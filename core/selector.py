@@ -9,14 +9,27 @@ class AreaSelector:
 
     def select(self):
         """Crea una ventana transparente para que el usuario seleccione el área."""
-        root = tk.Tk()
-        root.attributes('-alpha', 0.3)
-        root.attributes('-topmost', True)
-        root.attributes("-fullscreen", True)
-        root.config(cursor="cross")
+        # Usar Toplevel si ya hay un root Tk activo, sino crear uno nuevo
+        try:
+            existing = tk._default_root
+        except:
+            existing = None
         
-        canvas = tk.Canvas(root, cursor="cross", bg="grey")
+        if existing:
+            overlay = tk.Toplevel()
+        else:
+            overlay = tk.Tk()
+        
+        overlay.attributes('-alpha', 0.3)
+        overlay.attributes('-topmost', True)
+        overlay.attributes("-fullscreen", True)
+        overlay.config(cursor="cross")
+        overlay.focus_force()
+        
+        canvas = tk.Canvas(overlay, cursor="cross", bg="grey")
         canvas.pack(fill="both", expand=True)
+        
+        done = [False]  # Bandera para saber cuándo cerrar
 
         def on_button_press(event):
             self.start_x = event.x
@@ -38,14 +51,21 @@ class AreaSelector:
                 'width': width,
                 'height': height
             }
-            root.destroy()
+            done[0] = True
+            overlay.destroy()
 
         canvas.bind("<ButtonPress-1>", on_button_press)
         canvas.bind("<B1-Motion>", on_move_press)
         canvas.bind("<ButtonRelease-1>", on_button_release)
         
         # Permitir cerrar con Escape
-        root.bind("<Escape>", lambda e: root.destroy())
+        overlay.bind("<Escape>", lambda e: (setattr(self, 'roi', None), overlay.destroy()))
         
-        root.mainloop()
+        # Si hay root existente, usamos wait_window en vez de mainloop
+        if existing:
+            overlay.grab_set()
+            overlay.wait_window()
+        else:
+            overlay.mainloop()
+        
         return self.roi
