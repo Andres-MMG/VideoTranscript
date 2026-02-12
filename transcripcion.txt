@@ -2648,3 +2648,103 @@ INSERT INTO conversation participants
    conversation_uuid,
    user_uuid,
     sender  convo role enum
+   attachments_param,
+   school_uuid
+ RETURNING id INTO message__uuid;
+  Participante emisor(cast explícito)
+INSERT INTO conversation participants
+   conversation_id
+   user_id,
+   role
+   school_id
+ VALUES
+   conversation_uuid,
+   user_uuid
+    sender  convo role enum
+FROM profiles
+WHERE id_user_uuid;
+IF NOT can_initiate formal_message(user_uuid) THEN
+   RETURN json_build_object(
+        success  false
+        error   No tiene permisos para crear mensajes formales
+END IF;
+  Crear conversación
+INSERT INTO conversations
+   subject,
+   created_by
+DECLARE
+   conversation_uuid_uuid;
+   message_uuid_uuid;
+   recipient__item_jsonb;
+   user_uuid_uuid;
+   school_uuid_uuid;
+BEGIN
+      Usuario actual Y su escuela
+   user_uuid   auth.uid( )
+   SELECT school_id INTO school_uuid
+   FROM profiles
+   WHERE id_user_uuid;
+IF NOT can_initiate formal_message(user_uuid) THEN
+   RETURN json_build_object(
+        success  false
+        error   No tiene permisos para crear mensajes formales
+END IF;
+  Crear conversación
+INSERT INTO conversations
+   subject,
+   created_by
+  school_id
+ message_type
+ allow replies
+VALUES
+  subject_param,
+ user_uuid,
+  school_uuid
+  formal
+ allow replies param
+RETURNING id INTO conversation_uuid;
+ Crear mensaie inicial
+  Crear mensaje inicial
+INSERT INTO messages
+   conversation_id,
+   sender_id,
+   content,
+   attachments.
+   school_id
+ VALUES
+   conversation_uuid
+   user_uuid
+   content_param,
+   attachments_param,
+   school_uuid
+ RETURNING id INTO message_uuid;
+  Participante emisor(cast explícito)
+INSERT INTO conversation participants
+   conversation_id
+   user_id,
+   role
+   school_id
+ VALUES
+   conversation_uuid,
+   user_uuid
+    sender  convo role enum
+   school_uuid
+  Destinatarios
+FOR recipient_item IN SELECT  FROM jsonb_array_elements(recipients_param)
+LOOP
+   CASE recipient_item->>'type
+       WHEN individual THEN
+           INSERT INTO message_recipients
+              conversation_id
+               recipient_type
+              user_id
+       classroom_id,
+       school_id
+     VALUES
+       conversation_uuid,
+        classroom
+       (recipient_item->>'id' ) uuid,
+       school_uuid
+WHEN staff_group THEN
+   INSERT INTO message_recipients
+       conversation_id

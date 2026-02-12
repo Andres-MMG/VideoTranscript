@@ -23,7 +23,7 @@ class MainDashboard:
         self._page_count = 0
 
         # Cola unificada de eventos thread-safe
-        # Tipos: ('text', str), ('preview', frame_bgr), ('status', str, color), ('page',)
+        # Tipos: ('text', str), ('preview', frame_bgr), ('status', str, color), ('page',), ('ai_text', str)
         self._event_queue = queue.Queue()
 
         # --- Layout ---
@@ -90,27 +90,47 @@ class MainDashboard:
         self.current_file_label.pack(side="left")
 
         # --- PANEL DERECHO (Texto) ---
-        tk.Label(
+        self.notebook = tk.LabelFrame(
             self.right_panel, text="CONTENIDO TRANSCRITO",
             font=("Arial", 10, "bold")
-        ).pack(anchor="w")
-
-        text_frame = tk.Frame(self.right_panel)
-        text_frame.pack(expand=True, fill="both", pady=5)
-
-        self.text_area = tk.Text(
-            text_frame, wrap="none", font=("Consolas", 10),
-            bg="#1e1e1e", fg="#d4d4d4", insertbackground="white"
         )
+        self.notebook.pack(expand=True, fill="both")
 
-        yscroll = tk.Scrollbar(text_frame, command=self.text_area.yview)
-        yscroll.pack(side="right", fill="y")
+        # Layout con dos áreas de texto
+        text_container = tk.PanedWindow(self.notebook, orient="vertical")
+        text_container.pack(expand=True, fill="both", pady=5)
 
-        xscroll = tk.Scrollbar(text_frame, orient="horizontal", command=self.text_area.xview)
-        xscroll.pack(side="bottom", fill="x")
-
+        # Área OCR
+        ocr_container = tk.Frame(text_container)
+        tk.Label(ocr_container, text="OCR (EasyOCR)", font=("Arial", 8, "italic")).pack(anchor="w")
+        self.text_area = tk.Text(
+            ocr_container, wrap="none", font=("Consolas", 10),
+            bg="#1e1e1e", fg="#d4d4d4", height=15
+        )
         self.text_area.pack(expand=True, fill="both", side="left")
-        self.text_area.config(yscrollcommand=yscroll.set, xscrollcommand=xscroll.set)
+        
+        # Scrollbars para OCR
+        yscroll_ocr = tk.Scrollbar(ocr_container, command=self.text_area.yview)
+        yscroll_ocr.pack(side="right", fill="y")
+        self.text_area.config(yscrollcommand=yscroll_ocr.set)
+        
+        text_container.add(ocr_container)
+
+        # Área IA
+        ai_container = tk.Frame(text_container)
+        tk.Label(ai_container, text="Vision IA (Gemini)", font=("Arial", 8, "italic"), fg="blue").pack(anchor="w")
+        self.ai_text_area = tk.Text(
+            ai_container, wrap="none", font=("Consolas", 10),
+            bg="#1e222e", fg="#e0e0e0", height=10
+        )
+        self.ai_text_area.pack(expand=True, fill="both", side="left")
+        
+        # Scrollbars para IA
+        yscroll_ai = tk.Scrollbar(ai_container, command=self.ai_text_area.yview)
+        yscroll_ai.pack(side="right", fill="y")
+        self.ai_text_area.config(yscrollcommand=yscroll_ai.set)
+
+        text_container.add(ai_container)
 
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -163,8 +183,12 @@ class MainDashboard:
         self._event_queue.put(('preview', frame_bgr))
 
     def log_text(self, text):
-        """Thread-safe: encola texto transcrito."""
+        """Thread-safe: encola texto transcrito por OCR."""
         self._event_queue.put(('text', text))
+
+    def log_ai_text(self, text):
+        """Thread-safe: encola texto procesado por IA."""
+        self._event_queue.put(('ai_text', text))
 
     def set_status(self, text, color="green"):
         """Thread-safe: cambia el estado mostrado."""
@@ -185,6 +209,10 @@ class MainDashboard:
                 if event[0] == 'text':
                     self.text_area.insert(tk.END, event[1] + "\n")
                     self.text_area.see(tk.END)
+
+                elif event[0] == 'ai_text':
+                    self.ai_text_area.insert(tk.END, f"--- CAPTURA ---\n{event[1]}\n\n")
+                    self.ai_text_area.see(tk.END)
 
                 elif event[0] == 'preview':
                     self._render_preview(event[1])

@@ -6,12 +6,14 @@ import numpy as np
 import keyboard
 from core.selector import AreaSelector
 from core.ocr import OCRProcessor
+from core.ai_vision import GeminiProcessor
 from core.interface import MainDashboard
 from utils.processor import TextProcessor
 
 # Estado compartido
 roi = None
 ocr_proc = None
+ai_proc = None
 text_handler = None
 dashboard = None
 _capturing = False          # Evita capturas simultáneas
@@ -63,9 +65,9 @@ def _stop_listening():
 
 
 def capture_page():
-    """Captura el frame actual de la región y lo transcribe con OCR.
+    """Captura el frame actual de la región y lo transcribe con OCR e IA.
     Crea su propia instancia de mss (thread-safe en Windows)."""
-    global roi, ocr_proc, text_handler, dashboard, _capturing
+    global roi, ocr_proc, ai_proc, text_handler, dashboard, _capturing
 
     if _capturing or roi is None or dashboard is None:
         return
@@ -81,23 +83,48 @@ def capture_page():
         frame = np.array(screenshot)
         frame_bgr = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
 
-        # Vista previa
+        # Vista previa única
         dashboard.update_preview(frame_bgr)
 
-        # OCR + deduplicación
-        lines = ocr_proc.process_frame(frame_bgr)
-        new_content = text_handler.add_lines(lines)
+        # ── Función interna para OCR ──
+        def run_ocr(img):
+            lines = ocr_proc.process_frame(img)
+            new_content = text_handler.add_lines(lines)
+            if new_content:
+                dashboard.log_text(new_content)
+                try:
+                    with open(dashboard.file_path, "a", encoding="utf-8") as f:
+                        f.write(new_content + "\n")
+                except Exception as e:
+                    print(f"Error guardando OCR: {e}")
+            else:
+                print("[OCR: Sin contenido nuevo]")
 
-        if new_content:
-            dashboard.log_text(new_content)
-            dashboard.increment_page()
+        # ── Función interna para Gemini ──
+        def run_ai(img):
+            ai_text = ai_proc.process_frame(img)
+            dashboard.log_ai_text(ai_text)
+            # También guardamos el resultado de la IA en un archivo aparte
             try:
-                with open(dashboard.file_path, "a", encoding="utf-8") as f:
-                    f.write(new_content + "\n")
+                ai_file = dashboard.file_path.replace(".txt", "_ai.txt")
+                with open(ai_file, "a", encoding="utf-8") as f:
+                    f.write(f"--- CAPTURA ---\n{ai_text}\n\n")
             except Exception as e:
-                print(f"Error guardando: {e}")
-        else:
-            print("[Sin contenido nuevo en esta página]")
+                print(f"Error guardando IA: {e}")
+
+        # Ejecutamos ambos en paralelo
+        ocr_thread = threading.Thread(target=run_ocr, args=(frame_bgr,))
+        ai_thread = threading.Thread(target=run_ai, args=(frame_bgr,))
+        
+        ocr_thread.start()
+        ai_thread.start()
+        
+        # Incrementamos página (asumiendo que al menos uno hará algo)
+        dashboard.increment_page()
+
+        # Esperamos a que terminen para liberar _capturing
+        ocr_thread.join()
+        ai_thread.join()
 
         dashboard.set_status("ESCUCHANDO TECLAS", "green")
 
@@ -136,10 +163,11 @@ def first_capture():
 
 
 def main():
-    global roi, ocr_proc, text_handler, dashboard
+    global roi, ocr_proc, ai_proc, text_handler, dashboard
 
-    print("Inicializando motor OCR...")
+    print("Inicializando motores de transcripción...")
     ocr_proc = OCRProcessor()
+    ai_proc = GeminiProcessor()
     text_handler = TextProcessor()
 
     # Crear dashboard con callbacks
